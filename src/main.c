@@ -1820,17 +1820,8 @@ VOID _app_initialize (
 	_In_opt_ HWND hwnd
 )
 {
-	ULONG privileges[] = {
-		SE_SECURITY_PRIVILEGE,
-		SE_TAKE_OWNERSHIP_PRIVILEGE,
-		SE_INC_BASE_PRIORITY_PRIVILEGE,
-		SE_BACKUP_PRIVILEGE,
-		SE_RESTORE_PRIVILEGE,
-		SE_DEBUG_PRIVILEGE,
-	};
-
-	R_STRINGREF svchost_sr = PR_STRINGREF_INIT (PATH_SVCHOST);
-	R_STRINGREF wusvc_sr = PR_STRINGREF_INIT (PATH_WUSVC);
+	ULONG privileges[] = {SE_SECURITY_PRIVILEGE,SE_TAKE_OWNERSHIP_PRIVILEGE,SE_INC_BASE_PRIORITY_PRIVILEGE,SE_BACKUP_PRIVILEGE,SE_RESTORE_PRIVILEGE,SE_DEBUG_PRIVILEGE};
+	R_STRINGREF svchost_sr = PR_STRINGREF_INIT (PATH_SVCHOST), wusvc_sr = PR_STRINGREF_INIT (PATH_WUSVC);
 	R_ENVIRONMENT environment;
 
 	// set privileges
@@ -1847,10 +1838,10 @@ VOID _app_initialize (
 	_r_workqueue_initialize (&file_queue, 12, &environment, L"FilesQueue");
 	_r_workqueue_initialize (&resolve_notify_queue, 2, &environment, L"NotificationQueue");
 
-	_r_sys_setenvironment (&environment, THREAD_PRIORITY_LOWEST, IoPriorityLow, MEMORY_PRIORITY_NORMAL);
+	_r_sys_setenvironment (&environment, THREAD_PRIORITY_BELOW_NORMAL, IoPriorityLow, MEMORY_PRIORITY_NORMAL);
 
 	_r_workqueue_initialize (&resolver_queue, 6, &environment, L"ResolverQueue");
-	_r_workqueue_initialize (&log_queue, 6, &environment, L"LogQueue"); // L"PacketsQueue"
+	_r_workqueue_initialize (&log_queue, 6, &environment, L"LogQueue");
 
 	_r_sys_setenvironment (&environment, THREAD_PRIORITY_HIGHEST, IoPriorityHigh, MEMORY_PRIORITY_NORMAL);
 
