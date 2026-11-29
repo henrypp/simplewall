@@ -1992,9 +1992,7 @@ PR_STRING _app_autorules_getdescription (
 	_In_ PITEM_AUTORULE ptr_rule
 )
 {
-	LPCWSTR action;
-
-	action = _r_locale_getstring (ptr_rule->is_allow ? IDS_ACTION_ALLOW : IDS_ACTION_BLOCK);
+	LPCWSTR action = _r_locale_getstring (ptr_rule->is_allow ? IDS_ACTION_ALLOW : IDS_ACTION_BLOCK);
 
 	if (!_r_obj_isstringempty (ptr_rule->publisher))
 		return _r_format_string (L"%s: %s \"%s\"", action, _r_locale_getstring (IDS_AUTORULE_KIND_PUBLISHER), ptr_rule->publisher->buffer);
@@ -2034,7 +2032,8 @@ PR_STRING _app_autorules_makepathpattern (
 {
 	WCHAR buffer[0x400];
 	R_STRINGREF dir_sr;
-	ULONG_PTR dir_length, out_length = 0, last_slash = 0, i, j, run_end, dots;
+	ULONG_PTR dir_length, dots, out_length = 0, last_slash = 0, i, j, run_end;
+	WCHAR chr;
 	BOOLEAN is_changed = FALSE, is_lastwildcard = FALSE;
 
 	if (_r_obj_isstringempty (path))
@@ -2060,7 +2059,7 @@ PR_STRING _app_autorules_makepathpattern (
 
 	while (i < dir_length)
 	{
-		WCHAR chr = path->buffer[i];
+		chr = path->buffer[i];
 
 		if (chr == OBJ_NAME_PATH_SEPARATOR)
 			last_slash = out_length;
@@ -2071,13 +2070,17 @@ PR_STRING _app_autorules_makepathpattern (
 			j = i;
 
 			while (j < dir_length && _app_autorules_isversionchar (path->buffer[j]))
+			{
 				j += 1;
+			}
 
 			run_end = j;
 
 			// do not eat a trailing dot
 			while (run_end > i && path->buffer[run_end - 1] == L'.')
+			{
 				run_end -= 1;
+			}
 
 			dots = 0;
 
@@ -2099,7 +2102,9 @@ PR_STRING _app_autorules_makepathpattern (
 
 			// not a version, copy as is
 			while (i < run_end)
+			{
 				buffer[out_length++] = path->buffer[i++];
+			}
 
 			continue;
 		}
@@ -2146,8 +2151,6 @@ PR_STRING _app_autorules_getappsignature (
 	if (!is_allowsync || !_app_isappvalidbinary (ptr_app->real_path))
 		return NULL;
 
-	string = NULL;
-
 	status = _r_fs_openfile (&hfile, &ptr_app->real_path->sr, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE | FILE_SHARE_WRITE, 0, FALSE);
 
 	if (!NT_SUCCESS (status))
@@ -2165,6 +2168,10 @@ PR_STRING _app_autorules_getappsignature (
 			string = _r_obj_reference (ptr_app_info->signature_info);
 
 		_r_obj_dereference (ptr_app_info);
+	}
+	else
+	{
+		string = NULL;
 	}
 
 	NtClose (hfile);
@@ -2453,7 +2460,7 @@ BOOLEAN _app_autorules_createfromnotify (
 {
 	PITEM_AUTORULE ptr_rule = NULL;
 	PITEM_APP ptr_app, ptr_item = NULL;
-	PR_STRING signature, pattern, unexpanded;
+	PR_STRING pattern, signature, unexpanded;
 	PR_LIST apps;
 	ULONG_PTR enum_key = 0;
 	ULONG app_hash;
