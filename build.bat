@@ -1,6 +1,6 @@
 @echo off
 
 cd ..\builder
-call build simplewall 3.9.2.1 simplewall
+call build simplewall 3.9.3 simplewall
 
 pause
