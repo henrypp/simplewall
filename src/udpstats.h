@@ -1,7 +1,9 @@
 // simplewall
 // Copyright (c) 2026 Henry++
 // Copyright (c) 2026 Tarkiin
+//
 // UDP events contain metadata only; no packet payload is captured or stored
+
 #pragma once
 
 #include "global.h"
