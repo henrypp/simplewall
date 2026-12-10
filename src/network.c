@@ -245,7 +245,7 @@ FORCEINLINE BOOLEAN _app_network_iswaitingconnection (
 	_In_ ULONG pid
 )
 {
-	if (pid == PROC_WAITING_PID && !_r_config_getboolean (L"IsNetworkShowWaitConnections", TRUE, NULL))
+	if (pid == PROC_WAITING_PID && !_r_config_getboolean (L"IsNetworkShowWaitConnections", FALSE, NULL))
 		return TRUE;
 
 	return FALSE;

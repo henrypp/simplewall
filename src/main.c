@@ -283,7 +283,7 @@ VOID _app_config_apply (
 
 		case IDM_CONNECTIONS_SHOWAITCONNECTIONS:
 		{
-			new_val = !_r_config_getboolean (L"IsNetworkShowWaitConnections", TRUE, NULL);
+			new_val = !_r_config_getboolean (L"IsNetworkShowWaitConnections", FALSE, NULL);
 			break;
 		}
 
