@@ -6,6 +6,7 @@
 typedef struct _NOTIFY_CONTEXT
 {
 	HWND hwnd;
+	HHOOK hkeyboard_hook;
 
 	HICON hico_allow;
 	HICON hico_block;
@@ -20,6 +21,7 @@ typedef struct _NOTIFY_CONTEXT
 	HICON hicon;
 
 	ULONG app_hash;
+	WCHAR tooltip_text[0x200];
 } NOTIFY_CONTEXT, *PNOTIFY_CONTEXT;
 
 _Ret_maybenull_

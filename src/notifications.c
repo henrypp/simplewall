@@ -759,6 +759,9 @@ VOID _app_notify_destroy (
 	if (!context)
 		return;
 
+	if (context->hkeyboard_hook)
+		UnhookWindowsHookEx (context->hkeyboard_hook);
+
 	// remove context
 	_app_notify_setcontext (hwnd, NULL);
 
@@ -809,6 +812,46 @@ VOID _app_notify_drawgradient (
 	GradientFill (hdc, trivertx, RTL_NUMBER_OF (trivertx), &gradient_rect, 1, GRADIENT_FILL_RECT_H);
 }
 
+static LRESULT CALLBACK _app_notify_keyboardhook (
+	_In_ INT code,
+	_In_ WPARAM wparam,
+	_In_ LPARAM lparam
+)
+{
+	PMSG message = (PMSG)lparam;
+	GUITHREADINFO thread_info = {0};
+	HWND hwnd;
+	INT button_id;
+
+	if (code != HC_ACTION || wparam != PM_REMOVE || message->message != WM_KEYDOWN)
+		return CallNextHookEx (NULL, code, wparam, lparam);
+
+	if ((message->wParam != 'A' && message->wParam != 'B') ||
+		GetKeyState (VK_CONTROL) >= 0 || GetKeyState (VK_SHIFT) >= 0 || GetKeyState (VK_MENU) < 0 ||
+		GetKeyState (VK_LWIN) < 0 || GetKeyState (VK_RWIN) < 0)
+		return CallNextHookEx (NULL, code, wparam, lparam);
+
+	hwnd = GetAncestor (message->hwnd, GA_ROOT);
+	thread_info.cbSize = sizeof (thread_info);
+
+	if (!hwnd || hwnd != _app_notify_getwindow (NULL) || hwnd != GetForegroundWindow () ||
+		!GetGUIThreadInfo (GetCurrentThreadId (), &thread_info) ||
+		(thread_info.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE | GUI_INMOVESIZE)))
+		return CallNextHookEx (NULL, code, wparam, lparam);
+
+	button_id = (message->wParam == 'A') ? IDC_ALLOW_BTN : IDC_BLOCK_BTN;
+
+	// Bit 30 is set on repeat keydowns, including across notification transitions.
+	if (!(message->lParam & (1L << 30)) && IsWindowVisible (hwnd) && IsWindowEnabled (hwnd) &&
+		_r_ctrl_isenabled (hwnd, button_id))
+	{
+		SendMessageW (hwnd, WM_COMMAND, MAKEWPARAM (button_id, BN_CLICKED), (LPARAM)GetDlgItem (hwnd, button_id));
+	}
+
+	message->message = WM_NULL;
+	return CallNextHookEx (NULL, code, wparam, lparam);
+}
+
 INT_PTR CALLBACK NotificationProc (
 	_In_ HWND hwnd,
 	_In_ UINT msg,
@@ -833,6 +876,9 @@ INT_PTR CALLBACK NotificationProc (
 			context = (PNOTIFY_CONTEXT)_r_mem_allocate (sizeof (NOTIFY_CONTEXT));
 
 			_app_notify_setcontext (hwnd, context);
+
+			// Capture shortcuts before dialog processing, even when a child control has focus.
+			context->hkeyboard_hook = SetWindowsHookExW (WH_GETMESSAGE, &_app_notify_keyboardhook, NULL, GetCurrentThreadId ());
 
 			// set correct position
 			_app_notify_setposition (hwnd, FALSE);
@@ -1100,15 +1146,20 @@ INT_PTR CALLBACK NotificationProc (
 				case TTN_GETDISPINFO:
 				{
 					LPNMTTDISPINFOW lpnmdi = (LPNMTTDISPINFOW)lparam;
-					WCHAR buffer[0x200] = {0};
+					PNOTIFY_CONTEXT context = _app_notify_getcontext (hwnd);
+					LPWSTR buffer;
+					ULONG_PTR buffer_length;
 					PR_STRING string;
 					HWND hmain;
 					ULONG app_hash;
 					INT ctrl_id, listview_id = 0;
 
-					if ((lpnmdi->uFlags & TTF_IDISHWND) == 0)
+					if (!context || (lpnmdi->uFlags & TTF_IDISHWND) == 0)
 						break;
 
+					buffer = context->tooltip_text;
+					buffer_length = RTL_NUMBER_OF (context->tooltip_text);
+					buffer[0] = UNICODE_NULL;
 					ctrl_id = GetDlgCtrlID ((HWND)lpnmdi->hdr.idFrom);
 
 					if (ctrl_id == IDC_FILE_TEXT)
@@ -1125,7 +1176,7 @@ INT_PTR CALLBACK NotificationProc (
 
 								if (string)
 								{
-									_r_str_copy (buffer, RTL_NUMBER_OF (buffer), string->buffer);
+									_r_str_copy (buffer, buffer_length, string->buffer);
 
 									_r_obj_dereference (string);
 								}
@@ -1134,23 +1185,25 @@ INT_PTR CALLBACK NotificationProc (
 					}
 					else if (ctrl_id == IDC_RULES_BTN)
 					{
-						_r_str_copy (buffer, RTL_NUMBER_OF (buffer), _r_locale_getstring (IDS_NOTIFY_TOOLTIP));
+						_r_str_copy (buffer, buffer_length, _r_locale_getstring (IDS_NOTIFY_TOOLTIP));
 					}
 					else if (ctrl_id == IDC_ALLOW_BTN)
 					{
-						_r_str_copy (buffer, RTL_NUMBER_OF (buffer), _r_locale_getstring (IDS_ACTION_ALLOW_HINT));
+						_r_str_printf (buffer, buffer_length, L"%s%s", _r_locale_getstring (IDS_ACTION_ALLOW_HINT),
+							context->hkeyboard_hook ? L" (Ctrl+Shift+A)" : L"");
 					}
 					else if (ctrl_id == IDC_BLOCK_BTN)
 					{
-						_r_str_copy (buffer, RTL_NUMBER_OF (buffer), _r_locale_getstring (IDS_ACTION_BLOCK_HINT));
+						_r_str_printf (buffer, buffer_length, L"%s%s", _r_locale_getstring (IDS_ACTION_BLOCK_HINT),
+							context->hkeyboard_hook ? L" (Ctrl+Shift+B)" : L"");
 					}
 					else if (ctrl_id == IDC_KILLPROCESS_BTN)
 					{
-						_r_str_copy (buffer, RTL_NUMBER_OF (buffer), _r_locale_getstring (IDS_ACTION_TERMINATE_HINT));
+						_r_str_copy (buffer, buffer_length, _r_locale_getstring (IDS_ACTION_TERMINATE_HINT));
 					}
 					else if (ctrl_id == IDC_NEXT_BTN)
 					{
-						_r_str_copy (buffer, RTL_NUMBER_OF (buffer), L"NEXT!");
+						_r_str_copy (buffer, buffer_length, L"NEXT!");
 					}
 					else
 					{
@@ -1158,7 +1211,7 @@ INT_PTR CALLBACK NotificationProc (
 
 						if (string)
 						{
-							_r_str_copy (buffer, RTL_NUMBER_OF (buffer), string->buffer);
+							_r_str_copy (buffer, buffer_length, string->buffer);
 
 							_r_obj_dereference (string);
 						}
