@@ -55,10 +55,10 @@ static INT udp_match (
 	}
 	else if (af == AF_INET && endpoint->af == AF_INET6)
 	{
-		if (RtlEqualMemory (endpoint->address, mapped, 12) && !RtlEqualMemory (endpoint->address + 12, address, 4)) // set correct sizes
+		if (RtlEqualMemory (endpoint->address, mapped, RTL_NUMBER_OF (mapped)) && !RtlEqualMemory (endpoint->address + 12, address, 4)) // set correct sizes
 			return 2;
 
-		if (RtlEqualMemory (endpoint->address, zero, 16)) // set correct sizes
+		if (RtlEqualMemory (endpoint->address, zero, RTL_NUMBER_OF (zero))) // set correct sizes
 			return 1;
 	}
 
@@ -152,8 +152,8 @@ static VOID udp_afd_event (
 )
 {
 	UDP_AFD_SOCKET **link, *socket;
-	ULONG64 handle = 0;
-	ULONG pointer_size = (event->EventHeader.Flags & EVENT_HEADER_FLAG_32_BIT_HEADER) ? sizeof (ULONG) : sizeof (ULONG64), prefix = 8 + 2 * pointer_size, length, size_offset;
+	ULONG64 handle = 0, pointer_size = (event->EventHeader.Flags & EVENT_HEADER_FLAG_32_BIT_HEADER) ? sizeof (ULONG) : sizeof (ULONG64), size_offset;
+	ULONG prefix = (8 + 2 * (ULONG)pointer_size), length;
 	USHORT af, port, id = event->EventHeader.EventDescriptor.Id;
 	const PBYTE data = (const PBYTE)(event->UserData);
 	BOOLEAN is_receive = id == 1004 || id == 1006 || id == 1009 || id == 1012 || id == 1015;
@@ -406,9 +406,7 @@ static VOID NTAPI udp_thread (
 _Ret_maybenull_
 PSW_UDP_STATS udp_stats_create ()
 {
-	PSW_UDP_STATS stats;
-
-	stats = (PSW_UDP_STATS)_r_mem_allocatesafe (sizeof (SW_UDP_STATS));
+	PSW_UDP_STATS stats = (PSW_UDP_STATS)_r_mem_allocatesafe (sizeof (SW_UDP_STATS));
 
 	if (stats)
 	{
