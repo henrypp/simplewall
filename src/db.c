@@ -528,14 +528,8 @@ VOID _app_db_parse_autorule (
 
 	is_allow = (action && _r_str_isequal2 (&action->sr, L"allow", TRUE));
 
-	if (!_r_obj_isstringempty (publisher))
-	{
-		_app_autorules_add (publisher, NULL, is_allow);
-	}
-	else if (!_r_obj_isstringempty (path))
-	{
-		_app_autorules_add (NULL, path, is_allow);
-	}
+	// both set: a path rule pinned to the publisher
+	_app_autorules_add (publisher, path, is_allow);
 
 	if (publisher)
 		_r_obj_dereference (publisher);
@@ -1165,13 +1159,10 @@ VOID _app_db_save_autorules (
 			_r_xml_writestartelement (&db_info->xml_library, L"item");
 
 			if (!_r_obj_isstringempty (ptr_rule->publisher))
-			{
 				_r_xml_setattribute (&db_info->xml_library, L"publisher", ptr_rule->publisher->buffer);
-			}
-			else
-			{
+
+			if (!_r_obj_isstringempty (ptr_rule->path_pattern))
 				_r_xml_setattribute (&db_info->xml_library, L"path", ptr_rule->path_pattern->buffer);
-			}
 
 			_r_xml_setattribute (&db_info->xml_library, L"action", ptr_rule->is_allow ? L"allow" : L"block");
 

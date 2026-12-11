@@ -333,7 +333,9 @@ typedef struct _ITEM_APP
 	} DUMMYSTRUCTNAME;
 } ITEM_APP, *PITEM_APP;
 
-// allow/block every app from one publisher (signature) or one path pattern
+// allow/block every app from one publisher (signature) or one path pattern;
+// when both are set, the app must match the path AND be signed by the publisher
+// (used for random temp folders, which anything can write to)
 typedef struct _ITEM_AUTORULE
 {
 	PR_STRING publisher; // signer common name, e.g. "Google LLC"
