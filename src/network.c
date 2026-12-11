@@ -263,7 +263,7 @@ VOID _app_network_generatetable (
 	PITEM_NETWORK ptr_network;
 	PVOID buffer;
 	ULONG allocated_size, network_hash, required_size = 0;
-	BOOL udp4_complete = FALSE, udp6_complete = FALSE;
+	BOOLEAN udp4_complete = FALSE, udp6_complete = FALSE;
 	ULONG status;
 
 	udp_stats_poll (network_context->udp_stats);
@@ -603,8 +603,7 @@ VOID _app_network_generatetable (
 
 	udp_stats_end_refresh (network_context->udp_stats, udp4_complete, udp6_complete);
 
-	if (buffer)
-		_r_mem_free (buffer);
+	SAFE_DELETE_MEMORY (buffer);
 }
 
 _Ret_maybenull_
