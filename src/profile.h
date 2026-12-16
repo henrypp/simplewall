@@ -306,7 +306,8 @@ PR_STRING _app_autorules_getdescription (
 
 _Ret_maybenull_
 PR_STRING _app_autorules_makepathpattern (
-	_In_ PR_STRING path
+	_In_ PR_STRING path,
+	_Out_opt_ PBOOLEAN is_random
 );
 
 _Ret_maybenull_

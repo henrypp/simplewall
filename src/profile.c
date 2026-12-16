@@ -1873,8 +1873,11 @@ PITEM_AUTORULE _app_autorules_add (
 	if (_r_obj_isstringempty (publisher) && _r_obj_isstringempty (path_pattern))
 		return NULL;
 
-	// a rule is either a publisher rule or a path rule, never both
-	if (!_r_obj_isstringempty (publisher))
+	// a rule is a publisher rule, a path rule, or a path rule pinned to a publisher
+	if (_r_obj_isstringempty (publisher))
+		publisher = NULL;
+
+	if (_r_obj_isstringempty (path_pattern))
 		path_pattern = NULL;
 
 	// do not add duplicates, just update the action
@@ -1887,17 +1890,19 @@ PITEM_AUTORULE _app_autorules_add (
 		if (!ptr_rule)
 			continue;
 
-		if (publisher && ptr_rule->publisher && _r_str_isequal (&ptr_rule->publisher->sr, &publisher->sr, TRUE))
-		{
-			ptr_rule->is_allow = is_allow;
-			_r_queuedlock_releaseexclusive (&lock_autorules);
+		if ((publisher != NULL) != !_r_obj_isstringempty (ptr_rule->publisher))
+			continue;
 
-			_app_autorules_resetchecked ();
+		if ((path_pattern != NULL) != !_r_obj_isstringempty (ptr_rule->path_pattern))
+			continue;
 
-			return ptr_rule;
-		}
+		if (publisher && !_r_str_isequal (&ptr_rule->publisher->sr, &publisher->sr, TRUE))
+			continue;
 
-		if (path_pattern && ptr_rule->path_pattern && _r_str_isequal (&ptr_rule->path_pattern->sr, &path_pattern->sr, TRUE))
+		if (path_pattern && !_r_str_isequal (&ptr_rule->path_pattern->sr, &path_pattern->sr, TRUE))
+			continue;
+
+		// same rule
 		{
 			ptr_rule->is_allow = is_allow;
 			_r_queuedlock_releaseexclusive (&lock_autorules);
@@ -1913,10 +1918,9 @@ PITEM_AUTORULE _app_autorules_add (
 	ptr_rule->is_allow = is_allow;
 
 	if (publisher)
-	{
 		ptr_rule->publisher = _r_obj_createstring2 (&publisher->sr);
-	}
-	else
+
+	if (path_pattern)
 	{
 		ptr_rule->path_pattern = _r_obj_createstring2 (&path_pattern->sr);
 
@@ -1994,6 +1998,9 @@ PR_STRING _app_autorules_getdescription (
 {
 	LPCWSTR action = _r_locale_getstring (ptr_rule->is_allow ? IDS_ACTION_ALLOW : IDS_ACTION_BLOCK);
 
+	if (!_r_obj_isstringempty (ptr_rule->publisher) && !_r_obj_isstringempty (ptr_rule->path_pattern))
+		return _r_format_string (L"%s: %s %s [%s \"%s\"]", action, _r_locale_getstring (IDS_AUTORULE_KIND_PATH), ptr_rule->path_pattern->buffer, _r_locale_getstring (IDS_AUTORULE_KIND_PUBLISHER), ptr_rule->publisher->buffer);
+
 	if (!_r_obj_isstringempty (ptr_rule->publisher))
 		return _r_format_string (L"%s: %s \"%s\"", action, _r_locale_getstring (IDS_AUTORULE_KIND_PUBLISHER), ptr_rule->publisher->buffer);
 
@@ -2017,24 +2024,109 @@ static BOOLEAN _app_autorules_isalnum (
 	return (chr >= L'0' && chr <= L'9') || (chr >= L'a' && chr <= L'z') || (chr >= L'A' && chr <= L'Z');
 }
 
+static BOOLEAN _app_autorules_ishexchar (
+	_In_ WCHAR chr
+)
+{
+	return (chr >= L'0' && chr <= L'9') || (chr >= L'a' && chr <= L'f') || (chr >= L'A' && chr <= L'F');
+}
+
+// "{fdbcd5a3-0aa5-4ad8-9982-5a2259688827}" or the same without braces
+static BOOLEAN _app_autorules_isguid (
+	_In_reads_ (length) LPCWSTR buffer,
+	_In_ ULONG_PTR length
+)
+{
+	if (length == 38)
+	{
+		if (buffer[0] != L'{' || buffer[37] != L'}')
+			return FALSE;
+
+		buffer += 1;
+		length = 36;
+	}
+
+	if (length != 36)
+		return FALSE;
+
+	for (ULONG_PTR i = 0; i < length; i++)
+	{
+		if (i == 8 || i == 13 || i == 18 || i == 23)
+		{
+			if (buffer[i] != L'-')
+				return FALSE;
+		}
+		else if (!_app_autorules_ishexchar (buffer[i]))
+		{
+			return FALSE;
+		}
+	}
+
+	return TRUE;
+}
+
+// "a05oakfn.fel": a name from .NET Path.GetRandomFileName (8 + "." + 3)
+static BOOLEAN _app_autorules_israndomname (
+	_In_reads_ (length) LPCWSTR buffer,
+	_In_ ULONG_PTR length
+)
+{
+	if (length != 12 || buffer[8] != L'.')
+		return FALSE;
+
+	for (ULONG_PTR i = 0; i < length; i++)
+	{
+		if (i != 8 && !_app_autorules_isalnum (buffer[i]))
+			return FALSE;
+	}
+
+	return TRUE;
+}
+
+static BOOLEAN _app_autorules_istempfolder (
+	_In_reads_ (length) LPCWSTR buffer,
+	_In_ ULONG_PTR length
+)
+{
+	R_STRINGREF sr;
+
+	_r_obj_initializestringref_ex (&sr, (LPWSTR)buffer, length * sizeof (WCHAR));
+
+	return _r_str_isequal2 (&sr, L"temp", TRUE) || _r_str_isequal2 (&sr, L"tmp", TRUE);
+}
+
 // Turns the folder of an executable into a pattern that survives updates by
 // replacing version numbers in folder names with a wildcard, e.g.
 //   C:\Program Files (x86)\Google\GoogleUpdater\140.0.7339.0\updater.exe
 //     -> C:\Program Files (x86)\Google\GoogleUpdater\*
 //   C:\Program Files\WindowsApps\MSTeams_25290.205.4069.4894_x64__8wekyb3d8bbwe\ms-teams.exe
 //     -> C:\Program Files\WindowsApps\MSTeams_*_x64__8wekyb3d8bbwe\*
-// Returns NULL when the folder has no version number (the exact path is then
-// already handled by the normal per-app decision) or lives under Windows.
+// Folders with a random name (GUIDs, or .NET random names under a temp folder)
+// are replaced too, and the file name is kept, e.g.
+//   C:\Windows\Temp\{fdbcd5a3-0aa5-4ad8-9982-5a2259688827}\creativecloudset-up.exe
+//     -> C:\Windows\Temp\*\creativecloudset-up.exe
+//   C:\Users\me\AppData\Local\Temp\a05oakfn.fel\resources\...\backgrounddownload.exe
+//     -> C:\Users\me\AppData\Local\Temp\*\resources\...\backgrounddownload.exe
+// is_random is set then: such folders are writable by anyone, so the caller
+// must pin the rule to the publisher of the file.
+// Returns NULL when the folder has no version number or random name (the exact
+// path is then already handled by the normal per-app decision) or lives under
+// Windows (except random folders in Windows\Temp).
 _Ret_maybenull_
 PR_STRING _app_autorules_makepathpattern (
-	_In_ PR_STRING path
+	_In_ PR_STRING path,
+	_Out_opt_ PBOOLEAN is_random
 )
 {
 	WCHAR buffer[0x400];
 	R_STRINGREF dir_sr;
-	ULONG_PTR dir_length, dots, out_length = 0, last_slash = 0, i, j, run_end;
+	ULONG_PTR dir_length, dots, out_length = 0, last_slash = 0, i, j, run_end, seg_end;
+	ULONG_PTR file_length;
 	WCHAR chr;
-	BOOLEAN is_changed = FALSE, is_lastwildcard = FALSE;
+	BOOLEAN is_changed = FALSE, is_lastwildcard = FALSE, is_windows = FALSE, is_intemp = FALSE, is_rnd = FALSE;
+
+	if (is_random)
+		*is_random = FALSE;
 
 	if (_r_obj_isstringempty (path))
 		return NULL;
@@ -2045,14 +2137,15 @@ PR_STRING _app_autorules_makepathpattern (
 		return NULL;
 
 	dir_length = i;
+	file_length = _r_str_getlength2 (&path->sr) - dir_length; // including the separator
 
-	// never generalize system folders
+	// never generalize system folders (random folders in Windows\Temp are checked below)
 	_r_obj_initializestringref_ex (&dir_sr, path->buffer, dir_length * sizeof (WCHAR));
 
 	if (config.windows_dir.length && _r_str_isstartswith (&dir_sr, &config.windows_dir, TRUE))
-		return NULL;
+		is_windows = TRUE;
 
-	if (dir_length + 3 >= RTL_NUMBER_OF (buffer))
+	if (dir_length + file_length + 3 >= RTL_NUMBER_OF (buffer))
 		return NULL;
 
 	i = 0;
@@ -2063,6 +2156,34 @@ PR_STRING _app_autorules_makepathpattern (
 
 		if (chr == OBJ_NAME_PATH_SEPARATOR)
 			last_slash = out_length;
+
+		// a whole folder name at a time: random names become a wildcard
+		if (chr != OBJ_NAME_PATH_SEPARATOR && i > 0 && path->buffer[i - 1] == OBJ_NAME_PATH_SEPARATOR)
+		{
+			seg_end = i;
+
+			while (seg_end < dir_length && path->buffer[seg_end] != OBJ_NAME_PATH_SEPARATOR)
+			{
+				seg_end += 1;
+			}
+
+			if (_app_autorules_isguid (path->buffer + i, seg_end - i) || (is_intemp && _app_autorules_israndomname (path->buffer + i, seg_end - i)))
+			{
+				// in Windows only Windows\Temp\<random> is allowed
+				if (is_windows && !(is_intemp && i == _r_str_getlength2 (&config.windows_dir) + 6))
+					return NULL;
+
+				buffer[out_length++] = L'*';
+				is_changed = TRUE;
+				is_rnd = TRUE;
+				i = seg_end;
+
+				continue;
+			}
+
+			if (_app_autorules_istempfolder (path->buffer + i, seg_end - i))
+				is_intemp = TRUE;
+		}
 
 		// a version starts with a digit that does not continue a word
 		if (chr >= L'0' && chr <= L'9' && (i == 0 || !_app_autorules_isalnum (path->buffer[i - 1])))
@@ -2115,6 +2236,24 @@ PR_STRING _app_autorules_makepathpattern (
 
 	if (!is_changed)
 		return NULL;
+
+	if (is_windows && !is_rnd)
+		return NULL;
+
+	if (is_rnd)
+	{
+		// keep the file name, the random folder is shared with other programs
+		RtlCopyMemory (buffer + out_length, path->buffer + dir_length, file_length * sizeof (WCHAR));
+
+		out_length += file_length;
+
+		buffer[out_length] = UNICODE_NULL;
+
+		if (is_random)
+			*is_random = TRUE;
+
+		return _r_obj_createstring_ex (buffer, out_length * sizeof (WCHAR));
+	}
 
 	// if the last folder became just "*", it already matches every file below
 	is_lastwildcard = (out_length >= 2 && buffer[out_length - 1] == L'*' && last_slash == out_length - 2);
@@ -2186,7 +2325,14 @@ static BOOLEAN _app_autorules_matchrule (
 )
 {
 	if (!_r_obj_isstringempty (ptr_rule->publisher))
-		return (signature && _r_str_isequal (&signature->sr, &ptr_rule->publisher->sr, TRUE));
+	{
+		if (!signature || !_r_str_isequal (&signature->sr, &ptr_rule->publisher->sr, TRUE))
+			return FALSE;
+
+		// publisher-only rule
+		if (_r_obj_isstringempty (ptr_rule->path_expanded))
+			return TRUE;
+	}
 
 	if (!_r_obj_isstringempty (ptr_rule->path_expanded))
 		return _r_str_match (path->buffer, ptr_rule->path_expanded->buffer, TRUE);
@@ -2221,7 +2367,7 @@ BOOLEAN _app_autorules_match (
 			if (!ptr_rule)
 				continue;
 
-			if ((pass == 0) != _r_obj_isstringempty (ptr_rule->publisher))
+			if ((pass == 0) == _r_obj_isstringempty (ptr_rule->path_expanded))
 				continue;
 
 			if (_app_autorules_matchrule (ptr_rule, ptr_app->real_path, signature))
@@ -2383,8 +2529,9 @@ VOID _app_autorules_generatemenu (
 {
 	ITEM_AUTORULE temp_rule = {0};
 	PITEM_APP ptr_app;
-	PR_STRING signature, pattern, text;
+	PR_STRING signature, pattern, text, display;
 	UINT id_publisher, id_path;
+	BOOLEAN is_random;
 
 	ptr_app = _app_getappitem (app_hash);
 
@@ -2417,7 +2564,6 @@ VOID _app_autorules_generatemenu (
 		temp_rule.publisher = NULL;
 
 		_r_obj_dereference (text);
-		_r_obj_dereference (signature);
 	}
 	else
 	{
@@ -2425,20 +2571,37 @@ VOID _app_autorules_generatemenu (
 		_r_menu_enableitem (hmenu, id_publisher, FALSE, FALSE);
 	}
 
-	// versioned folder
-	pattern = _app_autorules_makepathpattern (ptr_app->real_path);
+	// versioned or random folder
+	pattern = _app_autorules_makepathpattern (ptr_app->real_path, &is_random);
+
+	// random folders are only trusted together with the signature
+	if (pattern && is_random && !signature)
+		_r_obj_clearreference ((PVOID_PTR)&pattern);
 
 	if (pattern)
 	{
-		text = _r_format_string (_r_locale_getstring (is_allow ? IDS_AUTORULE_ALLOW_PATH : IDS_AUTORULE_BLOCK_PATH), pattern->buffer);
+		if (is_random)
+		{
+			display = _r_format_string (L"%s [%s]", pattern->buffer, signature->buffer);
+
+			temp_rule.publisher = signature;
+		}
+		else
+		{
+			display = _r_obj_reference (pattern);
+		}
+
+		text = _r_format_string (_r_locale_getstring (is_allow ? IDS_AUTORULE_ALLOW_PATH : IDS_AUTORULE_BLOCK_PATH), display->buffer);
 
 		temp_rule.path_expanded = pattern;
 
 		_app_autorules_addmenuitem (hmenu, id_path, text, _app_autorules_countpending (&temp_rule, app_hash));
 
 		temp_rule.path_expanded = NULL;
+		temp_rule.publisher = NULL;
 
 		_r_obj_dereference (text);
+		_r_obj_dereference (display);
 		_r_obj_dereference (pattern);
 	}
 	else
@@ -2446,6 +2609,9 @@ VOID _app_autorules_generatemenu (
 		_r_menu_additem (hmenu, id_path, _r_locale_getstring (IDS_AUTORULE_NOPATH));
 		_r_menu_enableitem (hmenu, id_path, FALSE, FALSE);
 	}
+
+	if (signature)
+		_r_obj_dereference (signature);
 
 	_r_obj_dereference (ptr_app);
 }
@@ -2464,7 +2630,7 @@ BOOLEAN _app_autorules_createfromnotify (
 	PR_LIST apps;
 	ULONG_PTR enum_key = 0;
 	ULONG app_hash;
-	BOOLEAN is_allow, is_publisher, is_changed = FALSE;
+	BOOLEAN is_allow, is_publisher, is_random, is_changed = FALSE;
 
 	is_allow = (ctrl_id == IDM_AUTORULE_ALLOW_PUBLISHER || ctrl_id == IDM_AUTORULE_ALLOW_PATH);
 	is_publisher = (ctrl_id == IDM_AUTORULE_ALLOW_PUBLISHER || ctrl_id == IDM_AUTORULE_BLOCK_PUBLISHER);
@@ -2488,16 +2654,25 @@ BOOLEAN _app_autorules_createfromnotify (
 	}
 	else
 	{
-		pattern = _app_autorules_makepathpattern (ptr_app->real_path);
+		pattern = _app_autorules_makepathpattern (ptr_app->real_path, &is_random);
 
 		if (pattern)
 		{
-			unexpanded = _r_str_environmentunexpandstring (&pattern->sr);
+			// random folders are only trusted together with the signature
+			signature = is_random ? _app_autorules_getappsignature (ptr_app, TRUE) : NULL;
 
-			ptr_rule = _app_autorules_add (NULL, unexpanded ? unexpanded : pattern, is_allow);
+			if (!is_random || signature)
+			{
+				unexpanded = _r_str_environmentunexpandstring (&pattern->sr);
 
-			if (unexpanded)
-				_r_obj_dereference (unexpanded);
+				ptr_rule = _app_autorules_add (signature, unexpanded ? unexpanded : pattern, is_allow);
+
+				if (unexpanded)
+					_r_obj_dereference (unexpanded);
+			}
+
+			if (signature)
+				_r_obj_dereference (signature);
 
 			_r_obj_dereference (pattern);
 		}
