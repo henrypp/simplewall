@@ -413,7 +413,7 @@ PITEM_APP _app_addapplication (
 {
 	WCHAR path_full[0x400];
 	R_STRINGREF path_sr;
-	PITEM_APP ptr_app;
+	PITEM_APP ptr_app, existing;
 	ULONG app_hash;
 	BOOLEAN is_ntoskrnl;
 
@@ -431,8 +431,9 @@ PITEM_APP _app_addapplication (
 
 	app_hash = _r_str_gethash (&path_sr, TRUE);
 
-	if (_app_isappfound (app_hash))
-		return _app_getappitem (app_hash); // already exists
+	existing = _app_getappitem (app_hash);
+	if (existing)
+		return existing;
 
 	ptr_app = (PITEM_APP)_r_obj_allocate (sizeof (ITEM_APP), &_app_dereferenceapp);
 	is_ntoskrnl = (app_hash == config.ntoskrnl_hash);
@@ -492,10 +493,21 @@ PITEM_APP _app_addapplication (
 	ptr_app->guids = _r_obj_createarray (sizeof (GUID), 0x02, NULL); // initialize guids array
 	ptr_app->timestamp = _r_unixtime_now ();
 
-	// insert object into the table
-	//_r_queuedlock_acquireexclusive (&lock_apps);
-	_r_obj_addhashtablepointer (apps_table, app_hash, ptr_app);
-	//_r_queuedlock_releaseexclusive (&lock_apps);
+	// Concurrent connection events can discover the same executable.
+	_r_queuedlock_acquireexclusive (&lock_apps);
+	existing = (PITEM_APP)_r_obj_findhashtablepointer (apps_table, app_hash);
+	if (!existing)
+	{
+		_r_obj_addhashtablepointer (apps_table, app_hash, ptr_app);
+		_r_obj_reference (ptr_app); // caller reference
+	}
+	_r_queuedlock_releaseexclusive (&lock_apps);
+
+	if (existing)
+	{
+		_r_obj_dereference (ptr_app);
+		return existing;
+	}
 
 	// insert item
 	if (hwnd)
@@ -505,7 +517,7 @@ PITEM_APP _app_addapplication (
 	if (!_r_obj_isstringempty (ptr_app->real_path) && _app_isappvalidbinary (ptr_app->real_path))
 		_app_getfileinformation (ptr_app->real_path, app_hash, ptr_app->type, _app_listview_getbytype (ptr_app->type));
 
-	return (PITEM_APP)_r_obj_reference (ptr_app);
+	return ptr_app;
 }
 
 PITEM_RULE _app_addrule (
@@ -1873,10 +1885,6 @@ PITEM_AUTORULE _app_autorules_add (
 	if (_r_obj_isstringempty (publisher) && _r_obj_isstringempty (path_pattern))
 		return NULL;
 
-	// a rule is either a publisher rule or a path rule, never both
-	if (!_r_obj_isstringempty (publisher))
-		path_pattern = NULL;
-
 	// do not add duplicates, just update the action
 	_r_queuedlock_acquireexclusive (&lock_autorules);
 
@@ -1887,17 +1895,9 @@ PITEM_AUTORULE _app_autorules_add (
 		if (!ptr_rule)
 			continue;
 
-		if (publisher && ptr_rule->publisher && _r_str_isequal (&ptr_rule->publisher->sr, &publisher->sr, TRUE))
-		{
-			ptr_rule->is_allow = is_allow;
-			_r_queuedlock_releaseexclusive (&lock_autorules);
-
-			_app_autorules_resetchecked ();
-
-			return ptr_rule;
-		}
-
-		if (path_pattern && ptr_rule->path_pattern && _r_str_isequal (&ptr_rule->path_pattern->sr, &path_pattern->sr, TRUE))
+		if ((!!publisher == !!ptr_rule->publisher) && (!!path_pattern == !!ptr_rule->path_pattern) &&
+			(!publisher || _r_str_isequal (&ptr_rule->publisher->sr, &publisher->sr, TRUE)) &&
+			(!path_pattern || _r_str_isequal (&ptr_rule->path_pattern->sr, &path_pattern->sr, TRUE)))
 		{
 			ptr_rule->is_allow = is_allow;
 			_r_queuedlock_releaseexclusive (&lock_autorules);
@@ -1913,15 +1913,14 @@ PITEM_AUTORULE _app_autorules_add (
 	ptr_rule->is_allow = is_allow;
 
 	if (publisher)
-	{
 		ptr_rule->publisher = _r_obj_createstring2 (&publisher->sr);
-	}
-	else
+
+	if (path_pattern)
 	{
 		ptr_rule->path_pattern = _r_obj_createstring2 (&path_pattern->sr);
 
 		// expand environment variables only for matching, keep the saved form portable
-		if (_r_str_findchar (&path_pattern->sr, L'%', FALSE) != SIZE_MAX)
+		if (!publisher && _r_str_findchar (&path_pattern->sr, L'%', FALSE) != SIZE_MAX)
 		{
 			status = _r_str_environmentexpandstring (&string, NULL, &path_pattern->sr);
 
@@ -1993,6 +1992,9 @@ PR_STRING _app_autorules_getdescription (
 )
 {
 	LPCWSTR action = _r_locale_getstring (ptr_rule->is_allow ? IDS_ACTION_ALLOW : IDS_ACTION_BLOCK);
+
+	if (ptr_rule->publisher && ptr_rule->path_pattern)
+		return _r_format_string (L"%s: %s (%s)", action, ptr_rule->path_pattern->buffer, ptr_rule->publisher->buffer);
 
 	if (!_r_obj_isstringempty (ptr_rule->publisher))
 		return _r_format_string (L"%s: %s \"%s\"", action, _r_locale_getstring (IDS_AUTORULE_KIND_PUBLISHER), ptr_rule->publisher->buffer);
@@ -2179,14 +2181,116 @@ PR_STRING _app_autorules_getappsignature (
 	return string;
 }
 
+// Preserve the executable and directory structure. Only replace complete version
+// components, version-<build hash>, or the version field of a package full name.
+static PR_STRING _app_autorules_updatepattern (
+	_In_ PR_STRING path
+)
+{
+	LPCWSTR start, end, version, cursor, suffix;
+	PR_STRING pattern;
+	LPWSTR output;
+	ULONG dots;
+	BOOLEAN changed = FALSE;
+
+	if (_r_obj_isstringempty (path) || path->length < 4 * sizeof (WCHAR) ||
+		path->buffer[1] != L':' || path->buffer[2] != L'\\')
+		return NULL;
+
+	pattern = _r_obj_createstring2 (&path->sr);
+	output = pattern->buffer;
+	start = path->buffer;
+
+	while ((end = wcschr (start, L'\\')) != NULL)
+	{
+		version = start;
+		suffix = end;
+
+		if (end - start == 24 && _wcsnicmp (start, L"version-", 8) == 0 &&
+			wcsspn (start + 8, L"0123456789abcdefABCDEF") == 16)
+		{
+			version += 8;
+		}
+		else
+		{
+			if (end - start > 4 && _wcsnicmp (start, L"app-", 4) == 0)
+				version += 4;
+			else if (start - path->buffer >= 13 && _wcsnicmp (start - 13, L"\\WindowsApps\\", 13) == 0)
+			{
+				cursor = wcschr (start, L'_');
+				if (cursor && cursor < end)
+					version = cursor + 1;
+			}
+
+			dots = 0;
+			cursor = version;
+
+			while (cursor < end && *cursor >= L'0' && *cursor <= L'9')
+			{
+				cursor += wcsspn (cursor, L"0123456789");
+				if (cursor == end || *cursor != L'.' || cursor + 1 == end || cursor[1] < L'0' || cursor[1] > L'9')
+					break;
+				dots++;
+				cursor++;
+			}
+
+			if (version > start && version[-1] == L'_' && dots == 3 && cursor < end && *cursor == L'_')
+				suffix = cursor;
+
+			if (dots < 1 || cursor != suffix)
+				version = end;
+		}
+
+		if (version < end)
+		{
+			RtlCopyMemory (output, start, (version - start) * sizeof (WCHAR));
+			output += version - start;
+			*output++ = L'*';
+			start = suffix;
+			changed = TRUE;
+		}
+
+		RtlCopyMemory (output, start, (end - start + 1) * sizeof (WCHAR));
+		output += end - start + 1;
+		start = end + 1;
+	}
+
+	if (!changed || !*start)
+	{
+		_r_obj_dereference (pattern);
+		return NULL;
+	}
+
+	_r_str_copy (output, wcslen (start) + 1, start);
+	_r_str_setlength (&pattern->sr, (output - pattern->buffer + wcslen (start)) * sizeof (WCHAR));
+	return pattern;
+}
+
 static BOOLEAN _app_autorules_matchrule (
 	_In_ PITEM_AUTORULE ptr_rule,
 	_In_ PR_STRING path,
 	_In_opt_ PR_STRING signature
 )
 {
-	if (!_r_obj_isstringempty (ptr_rule->publisher))
-		return (signature && _r_str_isequal (&signature->sr, &ptr_rule->publisher->sr, TRUE));
+	if (ptr_rule->publisher)
+	{
+		PR_STRING pattern;
+		BOOLEAN matches;
+
+		if (!signature || !_r_str_isequal (&signature->sr, &ptr_rule->publisher->sr, TRUE))
+			return FALSE;
+
+		if (!ptr_rule->path_pattern)
+			return TRUE;
+
+		pattern = _app_autorules_updatepattern (path);
+		if (!pattern)
+			return FALSE;
+
+		matches = _r_str_isequal (&pattern->sr, &ptr_rule->path_expanded->sr, TRUE);
+		_r_obj_dereference (pattern);
+		return matches;
+	}
 
 	if (!_r_obj_isstringempty (ptr_rule->path_expanded))
 		return _r_str_match (path->buffer, ptr_rule->path_expanded->buffer, TRUE);
@@ -2211,8 +2315,8 @@ BOOLEAN _app_autorules_match (
 
 	_r_queuedlock_acquireshared (&lock_autorules);
 
-	// path rules are more specific, so they win over publisher rules
-	for (UINT pass = 0; pass < 2 && !is_found; pass++)
+	// Signed updates are more specific than folder or publisher rules.
+	for (UINT pass = 0; pass < 3 && !is_found; pass++)
 	{
 		for (ULONG_PTR i = 0; i < _r_obj_getlistsize (autorules_list); i++)
 		{
@@ -2221,7 +2325,7 @@ BOOLEAN _app_autorules_match (
 			if (!ptr_rule)
 				continue;
 
-			if ((pass == 0) != _r_obj_isstringempty (ptr_rule->publisher))
+			if (pass != (ptr_rule->publisher ? (ptr_rule->path_pattern ? 0u : 2u) : 1u))
 				continue;
 
 			if (_app_autorules_matchrule (ptr_rule, ptr_app->real_path, signature))
@@ -2408,6 +2512,24 @@ VOID _app_autorules_generatemenu (
 
 	if (signature)
 	{
+		pattern = _app_autorules_updatepattern (ptr_app->real_path);
+
+		if (pattern)
+		{
+			text = _r_format_string (_r_locale_getstring (is_allow ? IDS_AUTORULE_ALLOW_UPDATES : IDS_AUTORULE_BLOCK_UPDATES),
+				pattern->buffer, signature->buffer);
+
+			temp_rule.publisher = signature;
+			temp_rule.path_expanded = pattern;
+			temp_rule.path_pattern = pattern;
+			_app_autorules_addmenuitem (hmenu, is_allow ? IDM_AUTORULE_ALLOW_UPDATES : IDM_AUTORULE_BLOCK_UPDATES,
+				text, _app_autorules_countpending (&temp_rule, app_hash));
+			temp_rule.path_expanded = NULL;
+			temp_rule.path_pattern = NULL;
+			_r_obj_dereference (text);
+			_r_obj_dereference (pattern);
+		}
+
 		text = _r_format_string (_r_locale_getstring (is_allow ? IDS_AUTORULE_ALLOW_PUBLISHER : IDS_AUTORULE_BLOCK_PUBLISHER), signature->buffer);
 
 		temp_rule.publisher = signature;
@@ -2466,7 +2588,7 @@ BOOLEAN _app_autorules_createfromnotify (
 	ULONG app_hash;
 	BOOLEAN is_allow, is_publisher, is_changed = FALSE;
 
-	is_allow = (ctrl_id == IDM_AUTORULE_ALLOW_PUBLISHER || ctrl_id == IDM_AUTORULE_ALLOW_PATH);
+	is_allow = (ctrl_id == IDM_AUTORULE_ALLOW_PUBLISHER || ctrl_id == IDM_AUTORULE_ALLOW_PATH || ctrl_id == IDM_AUTORULE_ALLOW_UPDATES);
 	is_publisher = (ctrl_id == IDM_AUTORULE_ALLOW_PUBLISHER || ctrl_id == IDM_AUTORULE_BLOCK_PUBLISHER);
 
 	app_hash = _app_notify_getapp_id (hwnd);
@@ -2475,7 +2597,20 @@ BOOLEAN _app_autorules_createfromnotify (
 	if (!ptr_app)
 		return FALSE;
 
-	if (is_publisher)
+	if (ctrl_id == IDM_AUTORULE_ALLOW_UPDATES || ctrl_id == IDM_AUTORULE_BLOCK_UPDATES)
+	{
+		signature = _app_autorules_getappsignature (ptr_app, TRUE);
+		pattern = _app_autorules_updatepattern (ptr_app->real_path);
+
+		if (signature && pattern)
+			ptr_rule = _app_autorules_add (signature, pattern, is_allow);
+
+		if (signature)
+			_r_obj_dereference (signature);
+		if (pattern)
+			_r_obj_dereference (pattern);
+	}
+	else if (is_publisher)
 	{
 		signature = _app_autorules_getappsignature (ptr_app, TRUE);
 

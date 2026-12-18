@@ -333,7 +333,7 @@ typedef struct _ITEM_APP
 	} DUMMYSTRUCTNAME;
 } ITEM_APP, *PITEM_APP;
 
-// allow/block every app from one publisher (signature) or one path pattern
+// Match by publisher, path, or both for signed updates.
 typedef struct _ITEM_AUTORULE
 {
 	PR_STRING publisher; // signer common name, e.g. "Google LLC"

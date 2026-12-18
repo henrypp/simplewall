@@ -519,16 +519,24 @@ VOID _app_db_parse_autorule (
 	_Inout_ PDB_INFORMATION db_info
 )
 {
-	PR_STRING publisher, path, action;
+	PR_STRING publisher, path, action, update_path, update_signer;
 	BOOLEAN is_allow;
 
 	publisher = _r_xml_getattribute_string (&db_info->xml_library, L"publisher");
 	path = _r_xml_getattribute_string (&db_info->xml_library, L"path");
 	action = _r_xml_getattribute_string (&db_info->xml_library, L"action");
+	update_path = _r_xml_getattribute_string (&db_info->xml_library, L"update_path");
+	update_signer = _r_xml_getattribute_string (&db_info->xml_library, L"update_signer");
 
 	is_allow = (action && _r_str_isequal2 (&action->sr, L"allow", TRUE));
 
-	if (!_r_obj_isstringempty (publisher))
+	// Older readers must never interpret a signed update as a publisher-wide rule.
+	if (!_r_obj_isstringempty (update_path) || !_r_obj_isstringempty (update_signer))
+	{
+		if (!_r_obj_isstringempty (update_path) && !_r_obj_isstringempty (update_signer))
+			_app_autorules_add (update_signer, update_path, is_allow);
+	}
+	else if (!_r_obj_isstringempty (publisher))
 	{
 		_app_autorules_add (publisher, NULL, is_allow);
 	}
@@ -537,6 +545,10 @@ VOID _app_db_parse_autorule (
 		_app_autorules_add (NULL, path, is_allow);
 	}
 
+	if (update_path)
+		_r_obj_dereference (update_path);
+	if (update_signer)
+		_r_obj_dereference (update_signer);
 	if (publisher)
 		_r_obj_dereference (publisher);
 
@@ -1164,7 +1176,12 @@ VOID _app_db_save_autorules (
 			_r_xml_writewhitespace (&db_info->xml_library, L"\r\n\t\t");
 			_r_xml_writestartelement (&db_info->xml_library, L"item");
 
-			if (!_r_obj_isstringempty (ptr_rule->publisher))
+			if (ptr_rule->publisher && ptr_rule->path_pattern)
+			{
+				_r_xml_setattribute (&db_info->xml_library, L"update_path", ptr_rule->path_pattern->buffer);
+				_r_xml_setattribute (&db_info->xml_library, L"update_signer", ptr_rule->publisher->buffer);
+			}
+			else if (!_r_obj_isstringempty (ptr_rule->publisher))
 			{
 				_r_xml_setattribute (&db_info->xml_library, L"publisher", ptr_rule->publisher->buffer);
 			}
