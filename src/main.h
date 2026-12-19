@@ -319,8 +319,7 @@ typedef struct _ITEM_APP
 
 	UINT8 profile; // reserved ffu!
 
-	// runtime only, not saved: signature already checked against auto rules
-	// (own byte, not a bitfield, because it is written from the log thread)
+	// runtime only, not saved: signature already checked against auto rules (own byte, not a bitfield, because it is written from the log thread)
 	volatile BOOLEAN is_autorulechecked;
 
 	struct
@@ -333,7 +332,7 @@ typedef struct _ITEM_APP
 	} DUMMYSTRUCTNAME;
 } ITEM_APP, *PITEM_APP;
 
-// Match by publisher, path, or both for signed updates.
+// match by publisher, path, or both for signed updates
 typedef struct _ITEM_AUTORULE
 {
 	PR_STRING publisher; // signer common name, e.g. "Google LLC"
