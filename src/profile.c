@@ -2187,7 +2187,49 @@ PR_STRING _app_autorules_getappsignature (
 	return string;
 }
 
-// preserve the executable and directory structure. only replace complete version components, version-<build hash>, or the version field of a package full name.
+// a folder name generated for one launch only: a guid (with or without braces) or a .NET Path.GetRandomFileName name (8 + "." + 3)
+static BOOLEAN _app_autorules_israndomname (
+	_In_ LPCWSTR name,
+	_In_ ULONG_PTR length
+)
+{
+	if (length == 12)
+	{
+		for (ULONG_PTR i = 0; i < length; i++)
+		{
+			if (i == 8 ? (name[i] != L'.') : !_app_autorules_isalnum (name[i]))
+				return FALSE;
+		}
+
+		return TRUE;
+	}
+
+	if (length == 38 && name[0] == L'{' && name[37] == L'}')
+	{
+		name += 1;
+		length -= 2;
+	}
+
+	if (length != 36)
+		return FALSE;
+
+	for (ULONG_PTR i = 0; i < length; i++)
+	{
+		if (i == 8 || i == 13 || i == 18 || i == 23)
+		{
+			if (name[i] != L'-')
+				return FALSE;
+		}
+		else if (!wcschr (L"0123456789abcdefABCDEF", name[i]))
+		{
+			return FALSE;
+		}
+	}
+
+	return TRUE;
+}
+
+// preserve the executable and directory structure. only replace complete version components, version-<build hash>, the version field of a package full name, or a random folder directly inside a temp folder.
 static PR_STRING _app_autorules_updatepattern (
 	_In_ PR_STRING path
 )
@@ -2214,6 +2256,10 @@ static PR_STRING _app_autorules_updatepattern (
 		if (end - start == 24 && _wcsnicmp (start, L"version-", 8) == 0 && wcsspn (start + 8, L"0123456789abcdefABCDEF") == 16)
 		{
 			version += 8;
+		}
+		else if (start - path->buffer >= 6 && _wcsnicmp (start - 6, L"\\Temp\\", 6) == 0 && _app_autorules_israndomname (start, end - start))
+		{
+			NOTHING; // replace the whole name
 		}
 		else
 		{
