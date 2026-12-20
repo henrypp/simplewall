@@ -1,4 +1,10 @@
-﻿v3.9.2.1 Beta (21 November 2026)
+﻿v3.9.3 Beta (20 December 2026)
+- added auto rules: allow/block by publisher or versioned folder (pull request #2175) [thx @GeneralTITO]
+- fixed highest CPU usage (20% and above) when resolving network addresses enabled (issue #2121)
+- fixed invalid layout code resizing (issue #2178)
+- changed show waiting connections to disabled by default
+
+v3.9.2.1 Beta (21 November 2026)
 - fixed "Could not load internal profile!" error (issue #2176)
 
 v3.9.2 Beta (21 November 2026)
