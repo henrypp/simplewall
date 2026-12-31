@@ -1,4 +1,4 @@
-<h1 align="center">simplewall</h1>
+﻿<h1 align="center">simplewall</h1>
 
 <p align="center">
 	<a href="https://github.com/henrypp/simplewall/releases"><img src="https://img.shields.io/github/v/release/henrypp/simplewall?style=flat-square&include_prereleases&label=version" /></a>
@@ -9,47 +9,62 @@
 </p>
 
 <p align="center">
-	<i>Definitely for advanced users.</i>
+	<a href="./README_ru.md">Русский</a> ·
+	<a href="#description">Description</a> ·
+	<a href="#system-requirements">System requirements</a> ·
+	<a href="#features">Features</a> ·
+	<a href="#faq">FAQ</a>
 </p>
 
 -------
 
 <p align="center">
-	<img src="/images/simplewall.png?cache" />
+	<i style="color: red">Definitely for advanced users!</i>
+</p>
+
+-------
+
+<p align="center">
+	<img src="/images/simplewall.png" />
 </p>
 
 ### Description:
 Simple tool to configure [Windows Filtering Platform (WFP)](https://docs.microsoft.com/en-us/windows/win32/fwp/windows-filtering-platform-start-page) which can configure network activity on your computer.
 
 The lightweight application is less than a megabyte, and it is compatible with Windows 7 SP1 and higher operating systems.
-You can download either the installer or portable version. For correct working you are require administrator rights.
+You can download either the installer or portable version. For correct working you are **REQUIRED** administrator rights.
+
+```
+To activate portable mode, create "simplewall.ini" in application folder, or move it from "%APPDATA%\Henry++\simplewall".
+```
 
 ### Nota bene:
-Keep in mind, simplewall is not a control UI over Windows Firewall, and does not interact in any level with Windows Firewall. It works
-over Windows Filtering Platform (WFP) which is a set of internal API and system services that provide a platform for creating network filtering
-applications. Windows Filtering Platform is a development technology and not a firewall itself, but simplewall is the tool that uses this technology.
+Keep in mind, simplewall is not a control UI over Windows Firewall, and does not interact in any level with Windows Firewall. It works over [Windows Filtering Platform (WFP)](https://docs.microsoft.com/en-us/windows/win32/fwp/windows-filtering-platform-start-page) which is a set of internal API and system services that provide a platform for creating network filtering applications. [Windows Filtering Platform (WFP)](https://docs.microsoft.com/en-us/windows/win32/fwp/windows-filtering-platform-start-page) is a development technology and not a firewall itself, but simplewall is the tool that uses this technology.
+
+### Reviews of idiots:
+[<img src="/images/idiot_n1.png" />](https://alternativeto.net/software/simplewall-firewall/about/)
+
+Look at them, he does not know about [.gitmodules](https://github.com/henrypp/simplewall/blob/master/.gitmodules) and how to use, lol.
+
+PS: Without idiots we are not to be fun, yeah!
+
+### System requirements:
+- Windows 7, 8, 8.1, 10, 11 (64-bit/ARM64)
+- An SSE2-capable CPU
+- <s>KB2533623</s> [KB3063858](https://www.microsoft.com/en-us/download/details.aspx?id=47442) update for Windows 7 was required
 
 ### Features:
 - Simple interface without annoying pop ups
 - [Rules editor](https://github.com/henrypp/simplewall#rules-editor) (create your own rules)
 - [Internal blocklist](https://crazymax.dev/WindowsSpyBlocker/blocking-rules/simplewall/) (block Windows spy / telemetry)
 - Dropped packets information with notification and logging to a file feature (win7+)
-- Allowed packets information with logging to a file feature (win8+)
-- Windows Subsystem for Linux (WSL) support
+- Windows Subsystem for Linux (WSL) support (win10+)
+- Allowed packets information feature (win8+)
 - Windows Store support (win8+)
 - Windows services support
 - Free and open source
 - Localization support
 - IPv6 support
-
-```
-To activate portable mode, create "simplewall.ini" in application folder, or move it from "%APPDATA%\Henry++\simplewall".
-```
-
-### System requirements:
-- Windows 7, 8, 8.1, 10, 11 64-bit/ARM64
-- An SSE2-capable CPU
-- <s>KB2533623</s> [KB3063858](https://www.microsoft.com/en-us/download/details.aspx?id=47442) update for Windows 7 was required
 
 ### Donate:
 - [Bitcoin](https://www.blockchain.com/btc/address/1LrRTXPsvHcQWCNZotA9RcwjsGcRghG96c) (BTC)
@@ -63,13 +78,6 @@ Binaries have GPG signature `simplewall.exe.sig` in application folder.
 - Public key: [pubkey.asc](https://raw.githubusercontent.com/henrypp/builder/master/pubkey.asc) ([pgpkeys.eu](https://pgpkeys.eu/pks/lookup?op=index&fingerprint=on&search=0x5635B5FD))
 - Key ID: 0x5635B5FD
 - Fingerprint: D985 2361 1524 AB29 BE73 30AC 2881 20A7 5635 B5FD
-
-### Reviews of idiots:
-[<img src="/images/idiot_n1.png" />](https://alternativeto.net/software/simplewall-firewall/about/)
-
-Look at them, he does not know about [.gitmodules](https://github.com/henrypp/simplewall/blob/master/.gitmodules) and how to use, lol.
-
-PS: Without idiots we are not to be fun, yeah!
 
 ### Installation:
 When install rules, you can choose two modes:
@@ -90,11 +98,11 @@ To remove all filters created by simplewall, start simplewall and press "Disable
 ~~~
 
 ### Rules editor:
-simplewall have two types of custom user rules rules:
+simplewall has two types of custom rules:
 - **Global rules:** rule applied for all applications.
 - **Special rules:** rule applied only for specified applications.
 
-<img src="/images/simplewall_rules.png?cache2" />
+<img src="/images/simplewall_rules.png?cache" />
 
 ### Rule syntax format:
 
@@ -112,7 +120,7 @@ To set rule applications, open rule and then navigate to "Apps" tab.
 - Ports `21; 80; 443;`
 - Ports ranges `20-21; 49152-65534;`
 
-_To specify more than one ip, port and/or host, use semicolon._
+_PS: To specify more than one ip and/or port, use semicolon `;`._
 ---
 </details>
 
@@ -171,7 +179,7 @@ _To specify more than one ip, port and/or host, use semicolon._
 A: Yes. Installed filters are working even if simplewall is terminated.
 
 #### Q: What apps are blocked in default configuration?
-A: By default, simplewall blocks **all** applications. You do not need to create custom rules to block specific applications.
+A: By default, simplewall blocks **ALL** applications. You do not need to create custom rules to block specific applications.
 
 #### Q: Is it safe to use simplewall with Windows Firewall?
 A: Yes. You do not need to disable Windows Firewall. These two firewalls work independently.
@@ -180,7 +188,7 @@ A: Yes. You do not need to disable Windows Firewall. These two firewalls work in
 A: Open `Settings` -> `Blocklist` and then click the radio buttons labeled `Disable`.
 
 #### Q: Where is blacklist mode?
-A: Blacklist was removed many days ago for uselessness. But if you need it, you can still configure it.
+A: Blacklist was removed many years ago for uselessness. But if you need it, you can still configure it.
 
 <details>
 <summary>Solution: Configure blacklist mode in simplewall:</summary>
@@ -188,7 +196,7 @@ A: Blacklist was removed many days ago for uselessness. But if you need it, you 
 ---
 1) Open `Settings` -> `Rules`
 2) Uncheck `Block outbound for all` and `Block inbound for all` options.
-3) Create user rule (green cross on toolbar) with block action, any direction, `Block connection` name and empty remote and local rule.
+3) Create user rule (green cross on toolbar) with block action, set `Direction` to `Any`, `Block connection` name and empty remote and local rule.
 4) You can assign this rule for apps whatever you want to block network access.
 ---
 </details>
@@ -225,15 +233,15 @@ Windows Registry Editor Version 5.00
 <summary>Solution 3: Disable NCSI through group policy:</summary>
 
 ---
-1) Launch the group policy editor (`gpedit.msc` ).
+1) Launch the group policy editor `gpedit.msc`.
 2) Go to `Computer Configuration -> Administrative Templates -> System -> Internet Communication Management -> Internet Communication Settings`.
 3) Double-click `Turn off Windows Network Connectivity Status Indicator active tests` and then select Enabled. Click Ok.
-4) Open the Command Prompt (Admin) and enter `gpupdate /force` to enforce the changes made to the Group Policies.
+4) Open the `Terminal (Admin)` and enter `gpupdate /force` to enforce the changes made to the Group Policies.
 ---
 </details>
 
 #### Q: How can I disable Windows Firewall?
-Start the command line _as an administrator_, and enter the commands below.
+Open the `Terminal (Admin)`, and enter the commands below.
 
 <details>
 <summary>Disable Windows Firewall profiles:</summary>
@@ -256,10 +264,10 @@ netsh advfirewall set allprofiles state on
 </details>
 
 #### Q: How can I view all filters information?
-Start the command line _as an administrator_, and enter the commands below.
+Open the `Terminal (Admin)`, and enter the commands below.
 
 <details>
-<summary>Dump filters information saved into a `filters.xml` file:</summary>
+<summary>Dump filters information saved into a <code>filters.xml</code> file:</summary>
 
 ---
 ~~~bat
@@ -297,7 +305,7 @@ This is working by method described [here](https://github.com/henrypp/simplewall
 </details>
 
 <details>
-<summary>Windows 8.1:</summary>
+<summary>Windows 8.1 and below:</summary>
 
 ---
 Open main window, Navigate into `System rules` tab and then enable `Windows Update service` rule.
@@ -313,7 +321,8 @@ Open main window, Navigate into `System rules` tab and then enable `Windows Upda
 
 ---
 ~~~ini
-IsSaveAppsWithEnvironment=TRUE # 4.0+
+IsCollectUserServiceInstance=FALSE
+IsSaveAppsWithEnvironment=TRUE # 3.9+
 IsNetworkMonitorEnabled=TRUE
 IsInternalRulesDisabled=FALSE
 IsBackupProfile=TRUE
@@ -328,4 +337,4 @@ UseStealthMode=TRUE
 - Website: [github.com/henrypp](https://github.com/henrypp)
 - Support: sforce5@mail.ru
 ---
-(c) 2016-2026 Henry++
+(c) 2016-2027 Henry++
