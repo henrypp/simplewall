@@ -1,6 +1,10 @@
-﻿v3.9.3 Beta (20 December 2026)
-- added auto rules: allow/block by publisher or versioned folder (pull request #2175) [thx @GeneralTITO]
+﻿v3.9.3.1 Beta (2 January 2027)
 - fixed highest CPU usage (20% and above) when resolving network addresses enabled (issue #2121)
+- fixed invalid layout code when resizing (issue #2178)
+- fixed cannot change to english locale (issue #2199)
+
+v3.9.3 Beta (20 December 2026)
+- added auto rules: allow/block by publisher or versioned folder (pull request #2175) [thx @GeneralTITO]
 - fixed invalid layout code resizing (issue #2178)
 - changed show waiting connections to disabled by default
 
